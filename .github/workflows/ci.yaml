@@ -10,13 +10,11 @@ on:
      - "track/**"
      paths-ignore:
      - "terraform/**"
-     - "openspec/**"
    pull_request:
      branches:
      - "*"
      paths-ignore:
      - "terraform/**"
-     - "openspec/**"
 
 jobs:
   tests:
@@ -27,7 +25,7 @@ jobs:
     secrets:
       GH_USERNAME: ${{ secrets.GH_USERNAME }}
       GH_PAT: ${{ secrets.GH_PAT }}
-    uses: canonical/identity-team/.github/workflows/charm-pull-request.yaml@5830f3e6723de07cb5b7ccb6c84031d8b2964c62 # v1.11.4
+    uses: canonical/identity-team/.github/workflows/charm-pull-request.yaml@aa53144cc505b9c723bc6ac195b1b734fb27b222 # feat/skip-ci-on-docs-only-prs (#191)
     with:
       container-name: "authorization-service"
       pytest-model-option: '--juju-model'
@@ -35,3 +33,4 @@ jobs:
       # TODO: Enable when onboarded to charmcraft cache
       use-charmcraftcache: false
       node-size: large
+      filters: '["**", "!openspec/**", "!.github/workflows/ci.yaml"]'
