@@ -2,22 +2,10 @@
 
 This capability governs the integration with the Secure Token Service (STS) via the `sts-info` relation. It allows the Authorization Service to discover the STS endpoint and JWKS URL at runtime rather than relying on static configuration, enabling the `EXTAUTHZ_JWK_SET_URL`, `STS_ADDRESS`, and `STS_USE_TLS` environment variables to be sourced dynamically from the live relation data.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Charm consumes STS endpoint info to configure the workload
-The charm SHALL consume the `sts-info` relation (interface: `charms.secure_token_service.v0.sts_info`, provider: `secure-token-service`) via `StsInfoRequirer`. When joined and data is available, `StsConfig.to_env_vars()` SHALL supply `EXTAUTHZ_JWK_SET_URL`, `STS_ADDRESS`, and `STS_USE_TLS` to the Pebble layer.
-
-The `StsInfoRequirer` is instantiated in `charm.py` `__init__`. The charm SHALL observe `StsInfoRelationUpdatedEvent` and call `_on_holistic_handler()` in response.
-
-`StsConfig` SHALL be a `@dataclass(frozen=True, slots=True)` wrapping the data from `StsInfoRequirer.get_sts_info()`:
-
-| Field | Source (`StsInfoData`) | Env var |
-|---|---|---|
-| `jwks_set_url` | `StsInfoData.jwks_set_url` | `EXTAUTHZ_JWK_SET_URL` |
-| `grpc_address` | `StsInfoData.grpc_address` | `STS_ADDRESS` |
-| `tls_enabled` | `StsInfoData.tls_enabled` | `STS_USE_TLS` |
-
-> **Do not modify `lib/charms/secure_token_service/v0/sts_info.py`.** Only the requirer side is used.
+The charm SHALL consume the `sts-info` relation via `StsInfoRequirer`, observe `StsInfoRelationUpdatedEvent` with `_on_holistic_handler()`, and supply `EXTAUTHZ_JWK_SET_URL`, `STS_ADDRESS`, and `STS_USE_TLS` from `StsConfig.to_env_vars()` without modifying `lib/charms/secure_token_service/v0/sts_info.py`.
 
 #### Scenario: STS relation provides all required fields
 - **WHEN** the `sts-info` relation is joined and the provider publishes `grpc_address`, `jwks_set_url`, and `tls_enabled`

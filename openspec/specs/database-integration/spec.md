@@ -2,7 +2,7 @@
 
 This capability governs the integration with PostgreSQL via the `pg-database` relation. It ensures the workload has access to a running, credential-supplied database before it is started, propagates connection details as discrete `POSTGRES_*` environment variables, and stops the service when the database relation is removed.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Charm blocks when pg-database relation is not established
 The charm SHALL report `BlockedStatus` via `_on_collect_status` when the `pg-database` relation is missing and no database credentials are available.
