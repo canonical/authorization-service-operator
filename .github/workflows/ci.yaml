@@ -33,4 +33,4 @@ jobs:
       # TODO: Enable when onboarded to charmcraft cache
       use-charmcraftcache: false
       node-size: large
-      filters: '["**", "!openspec/**", "!.github/workflows/ci.yaml"]'
+      filters: '["**", "!openspec/**"]'
