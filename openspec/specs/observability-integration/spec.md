@@ -2,7 +2,7 @@
 
 This capability governs how the Authorization Service integrates with the Canonical Observability Stack (COS). It covers Prometheus metrics scraping, log forwarding to Loki, Grafana dashboard publishing, and distributed tracing via Tempo. All four integrations are optional — their absence does not affect the unit status — but when present they enrich the operator's visibility into the workload.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Charm exposes Prometheus scraping metrics via metrics-endpoint relation
 The charm SHALL provide a `metrics-endpoint` relation (interface: `prometheus_scrape`, requirer: `prometheus-k8s`) utilizing `MetricsRelationHandler` from `authorization-service-operator-shared`.

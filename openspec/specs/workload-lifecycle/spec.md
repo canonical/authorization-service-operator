@@ -2,7 +2,7 @@
 
 This capability governs the full lifecycle of the `authorization-service` Pebble workload — from initial start through configuration changes, upgrades, and removal. It covers the Pebble layer definition (entrypoint, health check, environment), workload version reporting, port management, and the operator-controlled database migration flow via a Juju action. OpenFGA is a required integration; its absence blocks the workload from starting.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Pebble service runs the correct entrypoint
 The Pebble layer MUST define the service command as `/usr/bin/app serve`. All CLI sub-commands (`version`, `migrate`, `migrate status`) also invoke `/usr/bin/app`.
@@ -47,9 +47,7 @@ The charm SHALL call `_on_holistic_handler()` in response to `config_changed` an
 - **THEN** the charm re-applies the Pebble layer with the updated DSN environment variable and restarts the service
 
 ### Requirement: Database migration is triggered by the operator via a Juju action
-The charm SHALL NOT run database migration automatically. On `upgrade_charm`, the charm SHALL call `/usr/bin/app migrate status` to check whether migration is pending. If migration is needed, the charm SHALL report `WaitingStatus("Waiting for database migration")` via `_on_collect_status` — the workload SHALL NOT be started or reconfigured until migration is complete.
-
-The operator triggers migration by running `juju run <unit> run-migration`. The `run-migration` action handler is leader-only; it calls `CommandLine.run_migration(dsn)` where `dsn` is constructed via `POSTGRESQL_DSN_TEMPLATE` from `DatabaseConfig`. The CLI command is `/usr/bin/app migrate --dsn <dsn>`. On success it stores the current workload version in peer data under `MIGRATION_COMPLETED` and calls `_on_holistic_handler()`.
+The charm SHALL NOT auto-migrate; on `upgrade_charm`, `/usr/bin/app migrate status` SHALL set `WaitingStatus("Waiting for database migration")` if pending. The leader-only `run-migration` action SHALL run `/usr/bin/app migrate --dsn <dsn>`, store the version in peer data (`MIGRATION_COMPLETED`), and call `_on_holistic_handler()`.
 
 #### Scenario: Upgrade detects pending migration
 - **WHEN** the `upgrade_charm` event fires and `/usr/bin/app migrate status` indicates migration is needed
