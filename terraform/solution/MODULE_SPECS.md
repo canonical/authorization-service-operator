@@ -41,4 +41,5 @@
 | <a name="output_authorization_service_listener_app_name"></a> [authorization\_service\_listener\_app\_name](#output\_authorization\_service\_listener\_app\_name) | The name of the deployed Authorization Service Listener application |
 | <a name="output_forward_auth_offer_url"></a> [forward\_auth\_offer\_url](#output\_forward\_auth\_offer\_url) | The Juju offer URL for Forward Auth |
 | <a name="output_authorization_service_info_offer_url"></a> [authorization\_service\_info\_offer\_url](#output\_authorization\_service\_info\_offer\_url) | The Juju offer URL for Authorization Service Info |
+| <a name="output_authorization_service_public_info_offer_url"></a> [authorization\_service\_public\_info\_offer\_url](#output\_authorization\_service\_public\_info\_offer\_url) | The Juju offer URL for Authorization Service Public Info |
 <!-- END_TF_DOCS -->

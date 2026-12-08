@@ -38,3 +38,10 @@ resource "juju_offer" "authorization_service_info" {
   application_name = juju_application.authorization_service.name
   endpoints        = ["authorization-service-info"]
 }
+
+resource "juju_offer" "authorization_service_public_info" {
+  name             = "authorization-service-public-info"
+  model_uuid       = var.model_uuid
+  application_name = juju_application.authorization_service.name
+  endpoints        = ["authorization-service-public-info"]
+}
