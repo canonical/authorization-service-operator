@@ -37,6 +37,7 @@ include = [
     "pyproject.toml",
     "src/**/*.py",
     "tests/**/*.py",
+    "interfaces/**/*.py",
     "lib/charms/authorization_service/**/*.py"
 ]
 extend-exclude = ["__pycache__", "*.egg_info"]
@@ -107,6 +108,7 @@ description = "Canonical Authorization Service Operator"
 requires-python = ">=3.10"
 dependencies = [
     "authorization-service-operator-shared @ git+https://github.com/canonical/authorization-service-operator-shared.git@main",
+    "authorization-service-public-info",
     "charmlibs-interfaces-istio-ingress-route==1.0.2",
     "cosl~=1.9.1",
     "jsonschema==4.26.0",
@@ -157,3 +159,4 @@ package = false
 # Shared library for the authorization service operators
 [tool.uv.sources]
 authorization-service-operator-shared = { git = "https://github.com/canonical/authorization-service-operator-shared.git", branch = "main" }
+authorization-service-public-info = { path = "interfaces/authorization_service_public_info", editable = true }

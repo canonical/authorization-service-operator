@@ -83,6 +83,11 @@ provides:
     optional: true
   authorization-service-info:
     interface: authorization_service_info
+  authorization-service-public-info:
+    interface: authorization_service_public_info
+    optional: true
+    description: |
+      Provides the authorization-service HTTP(S) and gRPC URLs to a related application.
 
 actions:
   run-migration:
