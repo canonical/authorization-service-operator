@@ -8,6 +8,7 @@ from typing import Any
 
 import ops
 import pytest
+from authorization_service_operator_shared.constants import GRPC_PORT, HTTP_PORT
 from authorization_service_operator_shared.database import DatabaseConfig
 from authorization_service_operator_shared.exceptions import WorkloadError
 from authorization_service_operator_shared.observability import TracingConfig
@@ -21,7 +22,11 @@ from ops import testing
 from pytest_mock import MockerFixture
 
 from charm import AuthorizationServiceCharm
-from constants import GRPC_PORT, MIGRATION_COMPLETED, OPENFGA_MODEL_ID
+from constants import (
+    AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+    MIGRATION_COMPLETED,
+    OPENFGA_MODEL_ID,
+)
 
 _REAL_K8S_IS_READY = KubernetesComputeResourcesPatch.is_ready
 
@@ -737,3 +742,218 @@ def test_openfga_model_id_version_lookup(
     container = out.get_container("authorization-service")
     env = container.plan.services["authorization-service"].environment
     assert env["OPENFGA_AUTHORIZATION_MODEL_ID"] == "model_v120"
+
+
+def test_authorization_service_public_info_publishes_cluster_local_urls(
+    mocker: MockerFixture,
+    mock_openfga_ready: None,
+    database_relation: testing.Relation,
+    openfga_relation: testing.Relation,
+) -> None:
+    mocker.patch(
+        "authorization_service_operator_shared.database.DatabaseConfig.load",
+        return_value=DB_CONFIG,
+    )
+    public_info_relation = testing.Relation(
+        endpoint=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        interface="authorization_service_public_info",
+        remote_app_name="tenant-service",
+    )
+    state = create_state(
+        leader=True,
+        relations=[database_relation, openfga_relation, public_info_relation],
+    )
+
+    out = CTX.run(
+        CTX.on.relation_created(public_info_relation),
+        state,
+    )
+
+    out_rel = out.get_relation(public_info_relation.id)
+    assert out_rel.local_app_data == {
+        "service_url": f"http://authorization-service.{MODEL_NAME}.svc.cluster.local:{HTTP_PORT}",
+        "grpc_url": f"authorization-service.{MODEL_NAME}.svc.cluster.local:{GRPC_PORT}",
+    }
+
+
+def test_authorization_service_public_info_publishes_istio_external_url(
+    mocker: MockerFixture,
+    mock_openfga_ready: None,
+    database_relation: testing.Relation,
+    openfga_relation: testing.Relation,
+    ingress_relation: testing.Relation,
+) -> None:
+    mocker.patch(
+        "authorization_service_operator_shared.database.DatabaseConfig.load",
+        return_value=DB_CONFIG,
+    )
+    public_info_relation = testing.Relation(
+        endpoint=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        interface="authorization_service_public_info",
+        remote_app_name="tenant-service",
+    )
+    state = create_state(
+        leader=True,
+        relations=[
+            database_relation,
+            openfga_relation,
+            ingress_relation,
+            public_info_relation,
+        ],
+    )
+
+    out = CTX.run(
+        CTX.on.relation_created(public_info_relation),
+        state,
+    )
+
+    out_rel = out.get_relation(public_info_relation.id)
+    assert out_rel.local_app_data == {
+        "service_url": "https://authz.example.com",
+        "grpc_url": f"authorization-service.{MODEL_NAME}.svc.cluster.local:{GRPC_PORT}",
+    }
+
+
+def test_authorization_service_public_info_updates_service_url_on_ingress_changes(
+    mocker: MockerFixture,
+    mock_openfga_ready: None,
+    database_relation: testing.Relation,
+    openfga_relation: testing.Relation,
+    ingress_relation: testing.Relation,
+) -> None:
+    mocker.patch(
+        "authorization_service_operator_shared.database.DatabaseConfig.load",
+        return_value=DB_CONFIG,
+    )
+    cluster_local_service_url = (
+        f"http://authorization-service.{MODEL_NAME}.svc.cluster.local:{HTTP_PORT}"
+    )
+    expected_grpc_url = f"authorization-service.{MODEL_NAME}.svc.cluster.local:{GRPC_PORT}"
+    public_info_relation = testing.Relation(
+        endpoint=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        interface="authorization_service_public_info",
+        remote_app_name="tenant-service",
+        local_app_data={
+            "service_url": cluster_local_service_url,
+            "grpc_url": expected_grpc_url,
+        },
+    )
+    state_with_ingress = create_state(
+        leader=True,
+        relations=[
+            database_relation,
+            openfga_relation,
+            ingress_relation,
+            public_info_relation,
+        ],
+    )
+
+    out_ready = CTX.run(
+        CTX.on.relation_changed(ingress_relation),
+        state_with_ingress,
+    )
+    assert out_ready.get_relation(public_info_relation.id).local_app_data == {
+        "service_url": "https://authz.example.com",
+        "grpc_url": expected_grpc_url,
+    }
+
+    out_broken = CTX.run(
+        CTX.on.relation_broken(out_ready.get_relation(ingress_relation.id)),
+        out_ready,
+    )
+    assert out_broken.get_relation(public_info_relation.id).local_app_data == {
+        "service_url": cluster_local_service_url,
+        "grpc_url": expected_grpc_url,
+    }
+
+
+@pytest.mark.parametrize(
+    "blocker",
+    ["no_container", "no_database", "migration_pending", "no_openfga"],
+)
+def test_authorization_service_public_info_not_published_when_workload_unready(
+    mocker: MockerFixture,
+    blocker: str,
+    database_relation: testing.Relation,
+    openfga_relation: testing.Relation,
+) -> None:
+    public_info_relation = testing.Relation(
+        endpoint=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        interface="authorization_service_public_info",
+        remote_app_name="tenant-service",
+    )
+    can_connect = blocker != "no_container"
+    relations = [public_info_relation]
+
+    if blocker != "no_database":
+        mocker.patch(
+            "authorization_service_operator_shared.database.DatabaseConfig.load",
+            return_value=DB_CONFIG,
+        )
+        relations.append(database_relation)
+
+    if blocker == "migration_pending":
+        mocker.patch("charm.CommandLine.migrate_status", return_value=True)
+        mocker.patch(
+            "charm.CommandLine.run_migration",
+            side_effect=WorkloadError("migration failed"),
+        )
+
+    if blocker != "no_openfga":
+        mocker.patch("charm.OpenFGARelationHandler.is_ready", return_value=True)
+        mocker.patch(
+            "charm.OpenFGARelationHandler.get_env_vars",
+            return_value={
+                "OPENFGA_ADDRESS": "http://openfga.internal:8080",
+                "OPENFGA_STORE_ID": "store-abc",
+                "OPENFGA_API_KEY": "api-key",
+                "OPENFGA_AUTHZ_MODEL_ID": "model-xyz",
+            },
+        )
+        mocker.patch("charm.AuthorizationServiceCharm._ensure_openfga_model", return_value=True)
+        relations.append(openfga_relation)
+
+    state = create_state(
+        leader=True,
+        can_connect=can_connect,
+        relations=relations,
+    )
+
+    out = CTX.run(
+        CTX.on.relation_created(public_info_relation),
+        state,
+    )
+
+    out_rel = out.get_relation(public_info_relation.id)
+    assert out_rel.local_app_data == {}
+
+
+def test_authorization_service_public_info_non_leader_does_not_publish(
+    mocker: MockerFixture,
+    mock_openfga_ready: None,
+    database_relation: testing.Relation,
+    openfga_relation: testing.Relation,
+) -> None:
+    mocker.patch(
+        "authorization_service_operator_shared.database.DatabaseConfig.load",
+        return_value=DB_CONFIG,
+    )
+    public_info_relation = testing.Relation(
+        endpoint=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        interface="authorization_service_public_info",
+        remote_app_name="tenant-service",
+    )
+    state = create_state(
+        leader=False,
+        relations=[database_relation, openfga_relation, public_info_relation],
+    )
+
+    out = CTX.run(
+        CTX.on.relation_created(public_info_relation),
+        state,
+    )
+
+    container = out.get_container("authorization-service")
+    assert "authorization-service" in container.plan.services
+    out_rel = out.get_relation(public_info_relation.id)
+    assert out_rel.local_app_data == {}
