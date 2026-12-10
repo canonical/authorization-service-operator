@@ -10,6 +10,7 @@ from functools import cached_property
 import ops
 from authorization_service_operator_shared.cli import CommandLine
 from authorization_service_operator_shared.configs import CharmConfig
+from authorization_service_operator_shared.constants import GRPC_PORT, HTTP_PORT
 from authorization_service_operator_shared.database import (
     DatabaseConfig,
     DatabaseRelationHandler,
@@ -34,6 +35,7 @@ from authorization_service_operator_shared.services import (
 )
 from authorization_service_operator_shared.sts import STSRelationHandler
 from authorization_service_operator_shared.utils import container_connectivity
+from authorization_service_public_info import AuthorizationServicePublicInfoProvider
 from charms.loki_k8s.v1.loki_push_api import LogForwarder
 from charms.oauth2_proxy_k8s.v0.forward_auth import ForwardAuthConfig, ForwardAuthProvider
 from charms.observability_libs.v0.kubernetes_compute_resources_patch import (
@@ -47,10 +49,10 @@ from charms.tempo_coordinator_k8s.v0.tracing import TracingEndpointRequirer
 
 from constants import (
     AUTHORIZATION_SERVICE_INFO_INTEGRATION_NAME,
+    AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
     CONTAINER_NAME,
     FORWARD_AUTH_INTEGRATION_NAME,
     GRAFANA_DASHBOARD_INTEGRATION_NAME,
-    GRPC_PORT,
     INGRESS_INTEGRATION_NAME,
     LOGGING_INTEGRATION_NAME,
     METRICS_INTEGRATION_NAME,
@@ -124,6 +126,11 @@ class AuthorizationServiceCharm(ops.CharmBase):
             relation_name=AUTHORIZATION_SERVICE_INFO_INTEGRATION_NAME,
         )
 
+        self.authz_public_info_provider = AuthorizationServicePublicInfoProvider(
+            self,
+            relation_name=AUTHORIZATION_SERVICE_PUBLIC_INFO_INTEGRATION_NAME,
+        )
+
         # Ingress
         self.istio_ingress = IstioIngressIntegration(self, relation_name=INGRESS_INTEGRATION_NAME)
         self._forward_auth = ForwardAuthProvider(
@@ -179,12 +186,8 @@ class AuthorizationServiceCharm(ops.CharmBase):
         )
 
         # Tracing events
-        self.framework.observe(
-            self._tracing.on.endpoint_changed, self._on_holistic_handler
-        )
-        self.framework.observe(
-            self._tracing.on.endpoint_removed, self._on_holistic_handler
-        )
+        self.framework.observe(self._tracing.on.endpoint_changed, self._on_holistic_handler)
+        self.framework.observe(self._tracing.on.endpoint_removed, self._on_holistic_handler)
 
         # STS events
         self.framework.observe(
@@ -220,6 +223,12 @@ class AuthorizationServiceCharm(ops.CharmBase):
             self._on_holistic_handler,
         )
 
+        # Authorization service public info relation events
+        self.framework.observe(
+            self.authz_public_info_provider.on.ready,
+            self._on_holistic_handler,
+        )
+
         # Status collection
         self.framework.observe(self.on.collect_unit_status, self._on_collect_status)
 
@@ -252,6 +261,18 @@ class AuthorizationServiceCharm(ops.CharmBase):
         version_key = f"{OPENFGA_MODEL_ID}_{self._workload_version}"
         model_data = self.peer_data.get(version_key, "")
         return model_data if isinstance(model_data, str) else ""
+
+    @property
+    def _grpc_url(self) -> str:
+        """The gRPC address (host:port) for the authorization-service."""
+        return f"{self.app.name}.{self.model.name}.svc.cluster.local:{GRPC_PORT}"
+
+    @property
+    def _service_url(self) -> str:
+        """The HTTP(S) service URL for the authorization-service."""
+        if external_url := self.istio_ingress.external_url:
+            return external_url
+        return f"http://{self.app.name}.{self.model.name}.svc.cluster.local:{HTTP_PORT}"
 
     @property
     def _pebble_layer(self) -> ops.pebble.Layer:
@@ -299,6 +320,16 @@ class AuthorizationServiceCharm(ops.CharmBase):
             db_password=db_config.password,
         )
 
+    def _publish_public_info(self) -> None:
+        """Publish the HTTP(S) and gRPC service URLs to public-info requirers."""
+        if not self.unit.is_leader():
+            return
+
+        self.authz_public_info_provider.update_relations_app_data(
+            service_url=self._service_url,
+            grpc_url=self._grpc_url,
+        )
+
     def _ensure_openfga_model(self) -> bool:
         """Ensure the OpenFGA authorization model is created and stored in peer data.
 
@@ -325,7 +356,11 @@ class AuthorizationServiceCharm(ops.CharmBase):
                 logger.warning("OPENFGA_STORE_ID missing from OpenFGA env_vars")
                 return False
             model_id = self._workload_service.create_openfga_model(store_id, env=env_vars)
-            logger.info("Successfully created OpenFGA model %s for version %s", model_id, self._workload_version)
+            logger.info(
+                "Successfully created OpenFGA model %s for version %s",
+                model_id,
+                self._workload_version,
+            )
 
         except (CreateFgaModelError, IntegrationDataError) as exc:
             logger.exception("Failed to create OpenFGA model: %s", exc)
@@ -373,8 +408,9 @@ class AuthorizationServiceCharm(ops.CharmBase):
 
         self._publish_info()
 
-        # Phase 3: Workload Container Planning
+        # Phase 3: Workload Container Planning & Public Endpoint Publication
         self._pebble_service.plan(self._pebble_layer)
+        self._publish_public_info()
 
     def _on_pebble_ready(self, event: ops.PebbleReadyEvent) -> None:
         """Handle Pebble ready event.

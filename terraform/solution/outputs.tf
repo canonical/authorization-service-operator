@@ -25,3 +25,8 @@ output "authorization_service_info_offer_url" {
   description = "The Juju offer URL for Authorization Service Info"
   value       = module.authorization_service.offers.authorization-service-info.url
 }
+
+output "authorization_service_public_info_offer_url" {
+  description = "The Juju offer URL for Authorization Service Public Info"
+  value       = module.authorization_service.offers.authorization-service-public-info.url
+}
